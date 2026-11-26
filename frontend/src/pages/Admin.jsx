@@ -212,6 +212,7 @@ const TABS = [
   { id: 'exams', label: '회차 관리' },
   { id: 'edit', label: '문제 편집' },
   { id: 'reports', label: '신고' },
+  { id: 'perms', label: '권한' },
   { id: 'password', label: '비밀번호' },
 ]
 
@@ -287,7 +288,7 @@ export default function Admin() {
           style={{ ...btnStyle, fontSize: 12 }}>잠금</button>
       </div>
 
-      <div style={{ display: 'flex', gap: 4, borderBottom: '2px solid var(--border)', marginBottom: 24 }}>
+      <div style={{ display: 'flex', gap: 4, borderBottom: '2px solid var(--border)', marginBottom: 24, overflowX: 'auto' }}>
         {TABS.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} style={{
             background: 'none', border: 'none', padding: '8px 16px', cursor: 'pointer',
@@ -304,7 +305,78 @@ export default function Admin() {
       {tab === 'exams' && <ExamManager />}
       {tab === 'edit' && <QuestionBrowser />}
       {tab === 'reports' && <ReportsList />}
+      {tab === 'perms' && <PermissionsManager />}
       {tab === 'password' && <PasswordChange />}
+    </div>
+  )
+}
+
+// 기능별 권한 — 게스트(익명)/회원. 문제 풀기·설정은 항상 허용, 관리 기능은 항상 회원 전용.
+function PermissionsManager() {
+  const [items, setItems] = useState(null)
+  const [msg, setMsg] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    axios.get(`${API}/admin/permissions`).then(({ data }) => setItems(data))
+      .catch(e => setMsg({ ok: false, text: e?.response?.data?.detail || '불러오지 못했어요' }))
+  }, [])
+
+  const toggle = (key, role) => {
+    setItems(prev => prev.map(i => i.key === key ? { ...i, [role]: !i[role] } : i))
+    setMsg(null)
+  }
+
+  const save = async () => {
+    setSaving(true); setMsg(null)
+    try {
+      const { data } = await axios.put(`${API}/admin/permissions`,
+        items.map(({ key, guest, member }) => ({ feature: key, guest, member })))
+      setItems(data)
+      setMsg({ ok: true, text: '저장했어요 (반영까지 최대 30초)' })
+    } catch (e) {
+      setMsg({ ok: false, text: e?.response?.data?.detail || '저장에 실패했어요' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!items) return <div style={{ color: msg ? 'var(--wrong)' : 'var(--text2)', fontSize: 14 }}>{msg?.text || '불러오는 중...'}</div>
+
+  const cell = { padding: '12px 8px', borderBottom: '1px solid var(--border)', fontSize: 14 }
+  return (
+    <div style={{ maxWidth: 480 }}>
+      <p style={{ color: 'var(--text2)', fontSize: 13, marginTop: 0 }}>
+        문제 풀기·설정은 항상 허용, 관리 기능은 항상 회원 전용이에요
+      </p>
+      <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 16 }}>
+        <thead>
+          <tr style={{ color: 'var(--text2)', fontSize: 12 }}>
+            <th style={{ ...cell, textAlign: 'left', fontWeight: 600 }}>기능</th>
+            <th style={{ ...cell, width: 64, fontWeight: 600 }}>게스트</th>
+            <th style={{ ...cell, width: 64, fontWeight: 600 }}>회원</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map(i => (
+            <tr key={i.key}>
+              <td style={cell}>{i.label}</td>
+              {['guest', 'member'].map(role => (
+                <td key={role} style={{ ...cell, textAlign: 'center' }}>
+                  <input type="checkbox" checked={i[role]} onChange={() => toggle(i.key, role)}
+                    style={{ width: 18, height: 18, accentColor: 'var(--accent)', cursor: 'pointer' }} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {msg && <div style={{ color: msg.ok ? 'var(--correct)' : 'var(--wrong)', fontSize: 13, marginBottom: 10 }}>{msg.text}</div>}
+      <button onClick={save} disabled={saving} style={{
+        width: '100%', padding: '10px', background: 'var(--accent)', color: '#fff',
+        border: 'none', borderRadius: 8, fontSize: 15, fontWeight: 700,
+        cursor: saving ? 'default' : 'pointer', opacity: saving ? 0.6 : 1,
+      }}>{saving ? '저장 중...' : '저장'}</button>
     </div>
   )
 }

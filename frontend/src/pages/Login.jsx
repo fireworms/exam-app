@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import API from '../api'
 import { supabase } from '../supabase'
+import { startGuest, upgradeGuest } from '../permissions'
 
 function getPasswordStrength(pw) {
   if (!pw) return null
@@ -20,11 +21,30 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [showPw, setShowPw] = useState(false)
-  const [mode, setMode] = useState('login')
+  const [searchParams] = useSearchParams()
+  const [mode, setMode] = useState(searchParams.get('mode') === 'signup' ? 'signup' : 'login')
+  const [isGuest, setIsGuest] = useState(false)
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+
+  // 게스트 세션으로 들어온 경우 — 가입하면 기록 승계, 기존 계정 로그인이면 게스트 기록 버림
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => setIsGuest(!!session?.user?.is_anonymous))
+  }, [])
+
+  async function handleGuest() {
+    setError(''); setLoading(true)
+    try {
+      await startGuest()
+      navigate('/')
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const strength = mode === 'signup' ? getPasswordStrength(password) : null
   const confirmMismatch = mode === 'signup' && confirm && password !== confirm
@@ -40,10 +60,20 @@ export default function Login() {
     setLoading(true)
     try {
       if (mode === 'login') {
+        if (isGuest && !window.confirm('기존 계정으로 로그인하면 게스트로 푼 기록은 이어지지 않아요. 계속할까요?')) return
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) { setError(error.message || '로그인에 실패했어요'); return }
         localStorage.setItem('exam_user', email)
         navigate('/')
+      } else if (isGuest) {
+        // 게스트 → 회원 전환: 같은 user_id 유지라 기록이 그대로 승계됨
+        try {
+          await upgradeGuest(email, password)
+        } catch (e) {
+          setError(e?.response?.data?.detail || e.message); return
+        }
+        setPassword(''); setConfirm('')
+        setInfo('인증 메일을 보냈어요. 메일의 링크를 누르면 가입이 완료되고 지금까지 기록이 그대로 이어져요. 그동안 게스트로 계속 이용할 수 있어요.')
       } else {
         // 회원가입은 백엔드 경유 (비밀번호 형식 검증)
         const res = await fetch(`${API}/auth/signup`, {
@@ -93,6 +123,11 @@ export default function Login() {
           <button style={mode === 'login' ? s.tabActive : s.tab} onClick={() => { setMode('login'); setError(''); setInfo('') }}>로그인</button>
           <button style={mode === 'signup' ? s.tabActive : s.tab} onClick={() => { setMode('signup'); setError(''); setInfo('') }}>회원가입</button>
         </div>
+        {isGuest && (
+          <p style={s.guestNote}>
+            {mode === 'signup' ? '👤 게스트로 푼 기록이 가입한 계정으로 그대로 이어져요' : '👤 지금 게스트로 이용 중이에요'}
+          </p>
+        )}
         <form onSubmit={handleSubmit} style={s.form}>
           <input
             type="email" placeholder="이메일" value={email}
@@ -137,6 +172,14 @@ export default function Login() {
             {loading ? '처리 중...' : mode === 'login' ? '로그인' : '회원가입'}
           </button>
 
+          {isGuest ? (
+            <button type="button" onClick={() => navigate('/')} style={s.linkBtn}>게스트로 계속하기</button>
+          ) : mode === 'login' && (
+            <button type="button" onClick={handleGuest} style={s.guestBtn} disabled={loading}>
+              가입 없이 게스트로 시작
+            </button>
+          )}
+
           {mode === 'login' && (
             <button type="button" onClick={handleForgotPassword} style={s.linkBtn} disabled={loading}>
               비밀번호를 잊으셨나요?
@@ -165,5 +208,7 @@ const s = {
   error: { color: '#ff6b6b', fontSize: 13, margin: 0 },
   info: { color: '#6bcb77', fontSize: 13, margin: 0 },
   btn: { marginTop: 4, padding: '13px 0', borderRadius: 8, border: 'none', background: 'var(--primary, #6c63ff)', color: '#fff', fontSize: 16, fontWeight: 600, cursor: 'pointer' },
+  guestBtn: { padding: '12px 0', borderRadius: 8, border: '1px solid var(--border, #333)', background: 'transparent', color: 'var(--text, #fff)', fontSize: 15, cursor: 'pointer' },
+  guestNote: { fontSize: 13, color: 'var(--text-muted, #888)', textAlign: 'center', margin: '-8px 0 16px' },
   linkBtn: { background: 'none', border: 'none', color: 'var(--text-muted, #888)', fontSize: 13, cursor: 'pointer', textDecoration: 'underline', padding: 0, textAlign: 'center' },
 }

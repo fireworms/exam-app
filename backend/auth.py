@@ -15,7 +15,8 @@ def verify_token(token: str) -> dict:
         audience="authenticated"
     )
 
-def get_current_user(authorization: str = Header(None)) -> str:
+def get_token_payload(authorization: str = Header(None)) -> dict:
+    """Bearer JWT → payload (sub 보장). 게스트(익명 로그인)는 payload['is_anonymous'] == True."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="인증 토큰이 없어요")
     token = authorization[7:]
@@ -24,10 +25,16 @@ def get_current_user(authorization: str = Header(None)) -> str:
         user_id = payload.get("sub")
         if not user_id:
             raise HTTPException(status_code=401, detail="유효하지 않은 토큰")
-        return user_id
+        return payload
     except pyjwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="토큰이 만료됐어요")
     except pyjwt.InvalidTokenError as e:
         raise HTTPException(status_code=401, detail="유효하지 않은 토큰")
-    except Exception as e:
+    except HTTPException:
+        raise
+    except Exception:
         raise HTTPException(status_code=503, detail="인증 서버 연결 실패")
+
+
+def get_current_user(authorization: str = Header(None)) -> str:
+    return get_token_payload(authorization)["sub"]

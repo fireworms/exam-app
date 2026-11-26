@@ -5,10 +5,12 @@ import API from '../api'
 import QuestionText from '../components/QuestionText'
 import ExamNavigator from '../components/ExamNavigator'
 import { speak, useSpeaking } from '../tts'
+import { usePermissions } from '../permissions'
 
 export default function Quiz() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  const { loaded: permLoaded, isGuest, can } = usePermissions()
 
   const mode = searchParams.get('mode') || 'all'
   const examId = searchParams.get('exam_id')
@@ -161,6 +163,8 @@ export default function Quiz() {
   }, [questions.length])
 
   // 스크랩 별표 표시용 — 화면을 막지 않게 백그라운드로 ID만 가져온다
+  const scrapsAllowed = can('scraps')
+  useEffect(() => { if (scrapsAllowed) loadScrapIds() }, [scrapsAllowed])  // 권한 로드 후 1회
   const loadScrapIds = () => {
     axios.get(`${API}/scraps/ids`)
       .then(r => setScraps(new Set(r.data)))
@@ -169,7 +173,6 @@ export default function Quiz() {
 
   const loadQuestions = async () => {
     setLoading(true)
-    loadScrapIds()
     try {
       const savedKey = sessionStorage.getItem('quiz_key')
       const currentKey = `${mode}_${examId}_${subject}_${examIds}_${examSubjectsParam}_${examSelectionsParam}`
@@ -631,27 +634,27 @@ export default function Quiz() {
               📋 문제
             </button>
           )}
-          {!isExamMode && (
+          {!isExamMode && permLoaded && !isGuest && (
             <button onClick={() => navigate(`/edit/${q.id}?return=${returnUrl}`)}
               style={{ background: 'var(--bg3)', color: 'var(--text2)', padding: '6px 12px', borderRadius: 6, fontSize: 13, border: '1px solid var(--border)' }}>
               ✏️ 편집
             </button>
           )}
-          <button onClick={toggleScrap} style={{
+          {can('scraps') && <button onClick={toggleScrap} style={{
             background: isScraped ? 'var(--scrap)' : 'var(--bg3)',
             color: isScraped ? '#000' : 'var(--text2)',
             padding: '6px 14px', borderRadius: 6, fontSize: 13,
             border: '1px solid var(--border)', transition: 'all 0.15s'
           }}>
             {isScraped ? '★' : '☆'}
-          </button>
-          <button onClick={async () => {
+          </button>}
+          {can('report') && <button onClick={async () => {
             await axios.post(`${API}/reports/${q.id}`)
             alert('신고했어요.')
           }} style={{ background: 'var(--bg3)', color: 'var(--text2)', padding: '6px 10px', borderRadius: 6, fontSize: 13, border: '1px solid var(--border)' }}
             title="문제 오류 신고">
             🚩
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -792,7 +795,7 @@ export default function Quiz() {
             }}>
               {showExplanation ? '▲ 해설 닫기' : '▼ 해설 보기'}
             </button>
-            <button
+            {can('vocab_analyze') && <button
               onClick={() => { setVocabMode(p => !p); setVocabFloating(null) }}
               style={{
                 background: vocabMode ? 'rgba(99,102,241,0.12)' : 'var(--bg3)',
@@ -802,7 +805,7 @@ export default function Quiz() {
               }}
             >
               📖 {vocabMode ? '단어장 모드 ON' : '단어장 모드'}
-            </button>
+            </button>}
             {vocabMode && (
               <span style={{ fontSize: 12, color: 'var(--accent)', alignSelf: 'center' }}>
                 ← 텍스트를 드래그하세요

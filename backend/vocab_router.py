@@ -7,6 +7,7 @@ from google import genai
 from dotenv import load_dotenv
 from db import get_supabase, db_exec, db_fetch_all
 from auth import get_current_user
+from permissions import require_feature, member_only
 from exam_freq import exam_freq
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
@@ -115,7 +116,7 @@ def _attach_freq(items):
 
 
 @router.post("/analyze")
-def analyze_vocab(req: AnalyzeRequest, user_id: str = Depends(get_current_user)):
+def analyze_vocab(req: AnalyzeRequest, user_id: str = Depends(require_feature("vocab_analyze"))):
     text = req.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="텍스트를 선택해주세요")
@@ -142,7 +143,7 @@ def analyze_vocab(req: AnalyzeRequest, user_id: str = Depends(get_current_user))
 
 
 @router.post("")
-def save_vocab(req: SaveVocabRequest, user_id: str = Depends(get_current_user)):
+def save_vocab(req: SaveVocabRequest, user_id: str = Depends(require_feature("vocab"))):
     sb = get_supabase()
     vocab_id, created = _upsert_vocab(sb, user_id, req.model_dump())
 
@@ -160,7 +161,7 @@ def save_vocab(req: SaveVocabRequest, user_id: str = Depends(get_current_user)):
 @router.get("")
 def list_vocab(
     after: Optional[str] = None,
-    user_id: str = Depends(get_current_user),
+    user_id: str = Depends(require_feature("vocab")),
 ):
     sb = get_supabase()
 
@@ -174,7 +175,7 @@ def list_vocab(
 
 
 @router.post("/{vocab_id}/quiz")
-def record_quiz(vocab_id: int, req: QuizResultRequest, user_id: str = Depends(get_current_user)):
+def record_quiz(vocab_id: int, req: QuizResultRequest, user_id: str = Depends(require_feature("vocab"))):
     sb = get_supabase()
     res = db_exec(sb.rpc("exam_vocab_quiz_record", {
         "p_id": vocab_id, "p_user": user_id, "p_correct": req.correct,
@@ -185,7 +186,7 @@ def record_quiz(vocab_id: int, req: QuizResultRequest, user_id: str = Depends(ge
 
 
 @router.delete("/{vocab_id}")
-def delete_vocab(vocab_id: int, user_id: str = Depends(get_current_user)):
+def delete_vocab(vocab_id: int, user_id: str = Depends(require_feature("vocab"))):
     sb = get_supabase()
     sb.table("exam_vocab").delete().eq("id", vocab_id).eq("user_id", user_id).execute()
     return {"success": True}

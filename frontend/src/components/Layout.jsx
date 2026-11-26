@@ -1,19 +1,34 @@
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabase'
+import { usePermissions } from '../permissions'
 
 const links = [
   { to: '/', label: '홈', icon: '⌂', end: true },
-  { to: '/wrong-notes', label: '오답노트', icon: '✗' },
-  { to: '/scraps', label: '스크랩', icon: '★' },
-  { to: '/vocab', label: '단어장', icon: '📖' },
-  { to: '/stats', label: '통계', icon: '📊' },
+  { to: '/wrong-notes', label: '오답노트', icon: '✗', feature: 'wrong_notes' },
+  { to: '/scraps', label: '스크랩', icon: '★', feature: 'scraps' },
+  { to: '/vocab', label: '단어장', icon: '📖', feature: 'vocab' },
+  { to: '/stats', label: '통계', icon: '📊', feature: 'stats' },
   { to: '/settings', label: '설정', icon: '⚙' },
-  { to: '/admin', label: '관리자', icon: '🔐' },
+  { to: '/admin', label: '관리자', icon: '🔐', memberOnly: true },
+]
+
+// 경로 → 필요한 권한 (링크 숨김과 별개로 URL 직접 진입도 막는다)
+const ROUTE_GATES = [
+  ['/wrong-notes', 'wrong_notes'], ['/scraps', 'scraps'], ['/vocab', 'vocab'],
+  ['/stats', 'stats'], ['/session/', 'stats'], ['/admin', null], ['/edit/', null],
 ]
 
 export default function Layout() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const { loaded, isGuest, can } = usePermissions()
+  const visibleLinks = links.filter(l =>
+    !loaded ? !l.feature && !l.memberOnly : (l.feature ? can(l.feature) : !(l.memberOnly && isGuest)))
+  const gate = ROUTE_GATES.find(([p]) => pathname.startsWith(p))
+  const blocked = loaded && gate && (gate[1] ? !can(gate[1]) : isGuest)
+
   async function logout() {
+    if (isGuest && !window.confirm('게스트로 나가면 지금까지 기록을 다시 찾을 수 없어요. 가입하면 기록이 유지돼요. 나갈까요?')) return
     await supabase.auth.signOut()
     localStorage.removeItem('exam_user')
     sessionStorage.removeItem('_adm')  // 관리자 잠금 해제 (다음 로그인 시 비번 재입력)
@@ -29,7 +44,7 @@ export default function Layout() {
           <span className="logo-text">공시문제집</span>
         </div>
         <ul className="nav-links">
-          {links.map(({ to, label, icon, end }) => (
+          {visibleLinks.map(({ to, label, icon, end }) => (
             <li key={to}>
               <NavLink
                 to={to}
@@ -52,12 +67,23 @@ export default function Layout() {
       </header>
 
       <main className="content">
-        <Outlet />
+        {isGuest && (
+          <div className="guest-banner">
+            <span>👤 게스트 모드 — 가입하면 지금 기록이 그대로 유지돼요</span>
+            <button onClick={() => navigate('/login?mode=signup')}>가입하기</button>
+          </div>
+        )}
+        {blocked ? (
+          <div style={{ padding: '80px 16px', textAlign: 'center', color: 'var(--text2)' }}>
+            <div style={{ fontSize: 36, marginBottom: 12 }}>🔒</div>
+            {isGuest ? '회원가입 후 이용할 수 있어요' : '현재 사용할 수 없는 기능이에요'}
+          </div>
+        ) : <Outlet />}
       </main>
 
       {/* 모바일 하단 탭바 */}
       <nav className="tab-bar">
-        {links.map(({ to, label, icon, end }) => (
+        {visibleLinks.map(({ to, label, icon, end }) => (
           <NavLink
             key={to}
             to={to}
@@ -133,6 +159,16 @@ export default function Layout() {
           font-size: 16px;
           width: 20px;
           text-align: center;
+        }
+
+        .guest-banner {
+          display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          background: var(--bg2); border: 1px solid var(--accent); border-radius: 10px;
+          padding: 10px 14px; margin-bottom: 16px; font-size: 13px; color: var(--text2);
+        }
+        .guest-banner button {
+          flex-shrink: 0; background: var(--accent); color: #fff; border: none;
+          border-radius: 7px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
         }
 
         /* ── 컨텐츠 영역 ── */

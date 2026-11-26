@@ -28,13 +28,15 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 from supabase import create_client as _create_supabase_client
 from db import get_supabase, db_exec, db_fetch_all
 from exam_ops import delete_exam_cascade
-from auth import get_current_user
+from auth import get_current_user, get_token_payload
+from permissions import require_feature, member_only
 
 def _new_auth_client():
     """로그인/회원가입 전용 클라이언트 - 싱글톤 오염 방지"""
     return _create_supabase_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_SERVICE_KEY"))
 from edit_router import router as edit_router
 from vocab_router import router as vocab_router
+from permissions import router as permissions_router
 
 _IS_VERCEL = bool(os.getenv("VERCEL"))
 
@@ -52,6 +54,7 @@ if not _IS_VERCEL:
     app.include_router(upload_router, prefix="/api")
 app.include_router(edit_router, prefix="/api")
 app.include_router(vocab_router, prefix="/api")
+app.include_router(permissions_router, prefix="/api")
 
 _cors_origins = (
     ["*"] if _IS_VERCEL
@@ -171,6 +174,21 @@ def update_password(req: UpdatePasswordRequest, user_id: str = Depends(get_curre
     try:
         sb.auth.admin.update_user_by_id(user_id, {"password": req.password})
         return {"message": "비밀번호가 변경됐어요"}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@api_router.post("/auth/guest-password")
+def guest_set_password(req: UpdatePasswordRequest, payload: dict = Depends(get_token_payload)):
+    """게스트 → 회원 전환 1단계: 익명 유저에 비밀번호를 붙인다.
+    2단계는 프론트의 supabase.auth.updateUser({email}) — 인증 메일 확인 시 같은 user_id가
+    정식 계정이 되므로 풀이 기록이 그대로 승계된다 (데이터 이전 없음)."""
+    if not payload.get("is_anonymous"):
+        raise HTTPException(status_code=400, detail="게스트 계정이 아니에요")
+    validate_password(req.password)
+    try:
+        get_supabase().auth.admin.update_user_by_id(payload["sub"], {"password": req.password})
+        return {"ok": True}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -476,7 +494,7 @@ def submit_solve_batch(req: SolveBatchRequest, user_id: str = Depends(get_curren
 # ─── 오답노트 ─────────────────────────────────────────
 
 @api_router.get("/wrong-notes")
-def get_wrong_notes(user_id: str = Depends(get_current_user)):
+def get_wrong_notes(user_id: str = Depends(require_feature("wrong_notes"))):
     sb = get_supabase()
     wn_res = sb.table("exam_wrong_notes").select("question_id, added_at, memo").eq("user_id", user_id).eq("is_dismissed", 0).order("added_at", desc=True).execute()
     if not wn_res.data:
@@ -493,7 +511,7 @@ def get_wrong_notes(user_id: str = Depends(get_current_user)):
 
 
 @api_router.delete("/wrong-notes/{question_id}")
-def remove_wrong_note(question_id: int, user_id: str = Depends(get_current_user)):
+def remove_wrong_note(question_id: int, user_id: str = Depends(require_feature("wrong_notes"))):
     sb = get_supabase()
     sb.table("exam_wrong_notes").update({"is_dismissed": 1}).eq("user_id", user_id).eq("question_id", question_id).execute()
     return {"success": True}
@@ -504,7 +522,7 @@ class WrongNoteMemoRequest(BaseModel):
 
 
 @api_router.put("/wrong-notes/{question_id}/memo")
-def update_wrong_note_memo(question_id: int, req: WrongNoteMemoRequest, user_id: str = Depends(get_current_user)):
+def update_wrong_note_memo(question_id: int, req: WrongNoteMemoRequest, user_id: str = Depends(require_feature("wrong_notes"))):
     sb = get_supabase()
     sb.table("exam_wrong_notes").update({"memo": req.memo}).eq("user_id", user_id).eq("question_id", question_id).execute()
     return {"success": True}
@@ -517,7 +535,7 @@ class ScrapRequest(BaseModel):
 
 
 @api_router.get("/scraps")
-def get_scraps(user_id: str = Depends(get_current_user)):
+def get_scraps(user_id: str = Depends(require_feature("scraps"))):
     sb = get_supabase()
     sc_res = sb.table("exam_scraps").select("question_id, memo, created_at").eq("user_id", user_id).order("created_at", desc=True).execute()
     if not sc_res.data:
@@ -532,7 +550,7 @@ def get_scraps(user_id: str = Depends(get_current_user)):
 
 
 @api_router.get("/scraps/ids")
-def get_scrap_ids(user_id: str = Depends(get_current_user)):
+def get_scrap_ids(user_id: str = Depends(require_feature("scraps"))):
     """스크랩한 question_id 목록만 — Quiz의 별표 표시용 경량 조회"""
     sb = get_supabase()
     res = sb.table("exam_scraps").select("question_id").eq("user_id", user_id).execute()
@@ -540,7 +558,7 @@ def get_scrap_ids(user_id: str = Depends(get_current_user)):
 
 
 @api_router.post("/scraps/{question_id}")
-def add_scrap(question_id: int, req: ScrapRequest, user_id: str = Depends(get_current_user)):
+def add_scrap(question_id: int, req: ScrapRequest, user_id: str = Depends(require_feature("scraps"))):
     sb = get_supabase()
     existing = sb.table("exam_scraps").select("id").eq("user_id", user_id).eq("question_id", question_id).execute()
     if existing.data:
@@ -551,7 +569,7 @@ def add_scrap(question_id: int, req: ScrapRequest, user_id: str = Depends(get_cu
 
 
 @api_router.delete("/scraps/{question_id}")
-def remove_scrap(question_id: int, user_id: str = Depends(get_current_user)):
+def remove_scrap(question_id: int, user_id: str = Depends(require_feature("scraps"))):
     sb = get_supabase()
     sb.table("exam_scraps").delete().eq("user_id", user_id).eq("question_id", question_id).execute()
     return {"success": True}
@@ -560,7 +578,7 @@ def remove_scrap(question_id: int, user_id: str = Depends(get_current_user)):
 # ─── 신고 ────────────────────────────────────────────
 
 @api_router.post("/reports/{question_id}")
-def add_report(question_id: int, user_id: str = Depends(get_current_user)):
+def add_report(question_id: int, user_id: str = Depends(require_feature("report"))):
     sb = get_supabase()
     existing = sb.table("exam_reports").select("id").eq("user_id", user_id).eq("question_id", question_id).execute()
     if not existing.data:
@@ -569,14 +587,14 @@ def add_report(question_id: int, user_id: str = Depends(get_current_user)):
 
 
 @api_router.delete("/reports/{question_id}")
-def remove_report(question_id: int, user_id: str = Depends(get_current_user)):
+def remove_report(question_id: int, user_id: str = Depends(require_feature("report"))):
     sb = get_supabase()
     sb.table("exam_reports").delete().eq("user_id", user_id).eq("question_id", question_id).execute()
     return {"success": True}
 
 
 @api_router.get("/reports")
-def get_reports(user_id: str = Depends(get_current_user)):
+def get_reports(user_id: str = Depends(member_only)):
     sb = get_supabase()
     res = sb.table("exam_reports").select(
         "id, user_id, question_id, created_at, exam_questions(number, question_text, exam_exams(year, month, subject))"
@@ -656,13 +674,13 @@ class AdminPwChangeRequest(BaseModel):
 
 
 @api_router.post("/admin/verify")
-def admin_verify(req: AdminVerifyRequest, user_id: str = Depends(get_current_user)):
+def admin_verify(req: AdminVerifyRequest, user_id: str = Depends(member_only)):
     sb = get_supabase()
     return {"ok": _hash_pw(req.password) == _admin_hash(sb)}
 
 
 @api_router.post("/admin/password")
-def admin_change_password(req: AdminPwChangeRequest, user_id: str = Depends(get_current_user)):
+def admin_change_password(req: AdminPwChangeRequest, user_id: str = Depends(member_only)):
     sb = get_supabase()
     if _hash_pw(req.current) != _admin_hash(sb):
         raise HTTPException(status_code=403, detail="현재 비밀번호가 틀렸어요")
@@ -690,7 +708,7 @@ def get_exams(user_id: str = Depends(get_current_user)):
 
 
 @api_router.delete("/exams/{exam_id}")
-def delete_exam(exam_id: int, user_id: str = Depends(get_current_user)):
+def delete_exam(exam_id: int, user_id: str = Depends(member_only)):
     sb = get_supabase()
     exam_res = sb.table("exam_exams").select("id").eq("id", exam_id).execute()
     if not exam_res.data:
@@ -750,7 +768,7 @@ def _flatten_session(s: dict) -> dict:
 
 
 @api_router.get("/sessions/{session_id}/detail")
-def get_session_detail(session_id: int, user_id: str = Depends(get_current_user)):
+def get_session_detail(session_id: int, user_id: str = Depends(require_feature("stats"))):
     """풀이 회차 리뷰 — 세션 정보 + 문제별 풀이 결과"""
     sb = get_supabase()
     s_res = sb.table("exam_sessions").select("*, exam_exams(year, month, day)").eq("id", session_id).eq("user_id", user_id).execute()
@@ -779,7 +797,7 @@ def get_session_detail(session_id: int, user_id: str = Depends(get_current_user)
 # ─── 통계 ────────────────────────────────────────────
 
 @api_router.get("/stats/wrong-counts")
-def get_wrong_counts(limit: int = 30, user_id: str = Depends(get_current_user)):
+def get_wrong_counts(limit: int = 30, user_id: str = Depends(require_feature("stats"))):
     sb = get_supabase()
     rows = db_fetch_all(lambda: sb.table("exam_solve_history").select("question_id").eq("user_id", user_id).eq("is_correct", 0))
     count_map = {}
@@ -806,7 +824,7 @@ def get_stats_counts(user_id: str = Depends(get_current_user)):
 
 
 @api_router.get("/stats/overview")
-def get_stats_overview(user_id: str = Depends(get_current_user)):
+def get_stats_overview(user_id: str = Depends(require_feature("stats"))):
     sb = get_supabase()
 
     total_q_res = sb.table("exam_questions").select("id", count="exact").execute()

@@ -55,6 +55,8 @@ nohup uvicorn main:app --host 0.0.0.0 --port 8008 > /tmp/backend.log 2>&1 &
 | `backend/upload_router.py` | PDF/JSON 업로드 (`/api/upload`) |
 | `backend/edit_router.py` | 문제 편집/이미지 (`/api/questions`) |
 | `backend/exam_ops.py` | `delete_exam_cascade()` — 회차 삭제 (엔드포인트·업로드 롤백 공용) |
+| `backend/permissions.py` | 기능별 권한 (게스트/회원) — `require_feature()`, `member_only`, `/api/permissions` |
+| `frontend/src/permissions.js` | `usePermissions()`, `startGuest()`, `upgradeGuest()` |
 | `backend/vocab_router.py` | 단어장 (`/api/vocab`) |
 | `backend/exam_freq.py` | 단어장 `exam_freq` — 실제 영어 기출 등장 회차 수 (simplemma 표제어, 10분 캐시) |
 | `backend/sql/` | 수동 실행 DDL (Supabase SQL Editor) |
@@ -87,6 +89,7 @@ exam_choices        선지
 exam_upload_logs    업로드 진행 상태
   id, source_file, status(pending→processing→done|failed), error_msg, exam_id
 
+exam_permissions    기능별 권한 (feature PK, guest, member) — 기본값은 코드, 바꾼 값만 저장
 exam_admin          관리자 비밀번호 (1행, RLS deny — 서비스키만 접근)
   id(=1), password_hash(sha256)
 ```
@@ -112,6 +115,13 @@ exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example,
 - refresh_token: Supabase `onAuthStateChange` 자동 갱신 (localStorage 저장)
 - 비밀번호: 8자+, 영문+숫자 필수 (백엔드 검증)
 - 비밀번호 재설정: `/reset-password` (URL 해시 access_token 파싱)
+
+### 게스트 모드 (Supabase 익명 로그인)
+
+- `signInAnonymously()` → 정식 `auth.users` 행 + JWT(`is_anonymous: true`). 게스트도 user_id가 있어 기존 테이블 그대로 사용
+- **가입 = 같은 user_id 승계** (데이터 이전 없음): `POST /api/auth/guest-password`(익명 유저에 비번 설정) → `supabase.auth.updateUser({email})` → 인증 메일 클릭 시 정식 회원. 게스트가 **기존 계정에 로그인**하면 기록은 이어지지 않음(병합 미구현, 확인창으로 경고)
+- 권한: `FEATURES`(permissions.py) 기본값 + DB `exam_permissions`(관리자 '권한' 탭에서 수정, 30초 캐시). 문제 풀기·설정은 항상 허용, 관리 기능(편집·회차 삭제·신고 목록·관리자 비번)은 `member_only`로 게스트 항상 거부
+- 프론트 숨김은 UX용, 실제 차단은 백엔드. 대시보드 Authentication에서 Anonymous sign-ins 활성화 필요
 
 ### ⚠️ Vercel 배포 관련
 

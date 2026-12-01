@@ -7,6 +7,8 @@ import { EditQuestionContent } from './EditQuestion'
 import axios from '../axios'
 import API from '../api'
 import { examDateLabel } from '../utils/format'
+import OnlineUsers from '../components/OnlineUsers'
+import { isAdminUnlocked, setAdminToken, clearAdminToken } from '../adminToken'
 
 function ReportsList() {
   const [reports, setReports] = useState([])
@@ -212,13 +214,14 @@ const TABS = [
   { id: 'exams', label: '회차 관리' },
   { id: 'edit', label: '문제 편집' },
   { id: 'reports', label: '신고' },
+  { id: 'online', label: '접속자' },
   { id: 'perms', label: '권한' },
   { id: 'password', label: '비밀번호' },
 ]
 
 export default function Admin() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem('_adm') === '1')
+  const [unlocked, setUnlocked] = useState(isAdminUnlocked)
   const [input, setInput] = useState('')
   const [err, setErr] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -232,8 +235,8 @@ export default function Admin() {
     setChecking(true)
     try {
       const { data } = await axios.post(`${API}/admin/verify`, { password: input })
-      if (data.ok) {
-        sessionStorage.setItem('_adm', '1')
+      if (data.ok && data.token) {
+        setAdminToken(data.token)
         setUnlocked(true)
       } else {
         setErr(true)
@@ -284,7 +287,7 @@ export default function Admin() {
           <a href={`http://${window.location.hostname}:8009/agent`}
             style={{ ...btnStyle, fontSize: 12, marginLeft: 'auto', marginRight: 8, textDecoration: 'none' }}>🤖 에이전트</a>
         )}
-        <button onClick={() => { sessionStorage.removeItem('_adm'); setUnlocked(false) }}
+        <button onClick={() => { clearAdminToken(); setUnlocked(false) }}
           style={{ ...btnStyle, fontSize: 12 }}>잠금</button>
       </div>
 
@@ -305,6 +308,7 @@ export default function Admin() {
       {tab === 'exams' && <ExamManager />}
       {tab === 'edit' && <QuestionBrowser />}
       {tab === 'reports' && <ReportsList />}
+      {tab === 'online' && <OnlineUsers />}
       {tab === 'perms' && <PermissionsManager />}
       {tab === 'password' && <PasswordChange />}
     </div>
@@ -394,7 +398,8 @@ function PasswordChange() {
     if (next.length < 4) { setMsg({ ok: false, text: '새 비밀번호는 4자 이상이어야 해요' }); return }
     setSaving(true); setMsg(null)
     try {
-      await axios.post(`${API}/admin/password`, { current: cur, new: next })
+      const { data } = await axios.post(`${API}/admin/password`, { current: cur, new: next })
+      if (data.token) setAdminToken(data.token)  // 기존 토큰은 무효가 됨
       setMsg({ ok: true, text: '비밀번호가 변경됐어요' })
       setCur(''); setNext(''); setNext2('')
     } catch (e) {

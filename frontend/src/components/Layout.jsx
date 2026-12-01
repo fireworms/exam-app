@@ -1,6 +1,8 @@
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { usePermissions } from '../permissions'
+import { usePresenceTracker } from '../presence'
+import { clearAdminToken } from '../adminToken'
 
 const links = [
   { to: '/', label: '홈', icon: '⌂', end: true },
@@ -22,6 +24,7 @@ export default function Layout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { loaded, isGuest, can } = usePermissions()
+  usePresenceTracker(pathname)
   const visibleLinks = links.filter(l =>
     !loaded ? !l.feature && !l.memberOnly : (l.feature ? can(l.feature) : !(l.memberOnly && isGuest)))
   const gate = ROUTE_GATES.find(([p]) => pathname.startsWith(p))
@@ -31,7 +34,7 @@ export default function Layout() {
     if (isGuest && !window.confirm('게스트로 나가면 지금까지 기록을 다시 찾을 수 없어요. 가입하면 기록이 유지돼요. 나갈까요?')) return
     await supabase.auth.signOut()
     localStorage.removeItem('exam_user')
-    sessionStorage.removeItem('_adm')  // 관리자 잠금 해제 (다음 로그인 시 비번 재입력)
+    clearAdminToken()  // 관리자 잠금 해제 (다음 로그인 시 비번 재입력)
     navigate('/login')
   }
 

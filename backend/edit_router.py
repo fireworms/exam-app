@@ -5,7 +5,8 @@ from pydantic import BaseModel
 from typing import List
 from db import get_supabase
 from auth import get_current_user
-from permissions import require_feature, member_only
+from permissions import require_feature
+from admin_auth import admin_only
 
 router = APIRouter(prefix="/questions", tags=["edit"])
 
@@ -25,7 +26,7 @@ class QuestionUpdate(BaseModel):
 
 
 @router.post("/{question_id}/image")
-async def upload_image(question_id: int, file: UploadFile = File(...), user_id: str = Depends(member_only)):
+async def upload_image(question_id: int, file: UploadFile = File(...), user_id: str = Depends(admin_only)):
     sb = get_supabase()
     q_res = sb.table("exam_questions").select("id").eq("id", question_id).execute()
     if not q_res.data:
@@ -46,7 +47,7 @@ async def upload_image(question_id: int, file: UploadFile = File(...), user_id: 
 
 
 @router.delete("/{question_id}/image")
-def delete_image(question_id: int, user_id: str = Depends(member_only)):
+def delete_image(question_id: int, user_id: str = Depends(admin_only)):
     sb = get_supabase()
     q_res = sb.table("exam_questions").select("question_image").eq("id", question_id).execute()
     if q_res.data and q_res.data[0].get("question_image"):
@@ -69,7 +70,7 @@ def get_image(question_id: int):
 
 
 @router.put("/{question_id}")
-def update_question(question_id: int, req: QuestionUpdate, user_id: str = Depends(member_only)):
+def update_question(question_id: int, req: QuestionUpdate, user_id: str = Depends(admin_only)):
     sb = get_supabase()
     q_res = sb.table("exam_questions").select("id").eq("id", question_id).execute()
     if not q_res.data:

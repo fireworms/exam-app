@@ -74,7 +74,7 @@ export function EditQuestionContent({ questionId, onClose, onDirtyChange }) {
       setImageUrl(uploadRes.data.url)
       setCropMode(false)
       setCropSrc(null)
-    } catch (e) { alert('업로드 실패: ' + e.message) }
+    } catch (e) { alert('업로드 실패: ' + (e.response?.data?.detail || e.message)) }
     setImageLoading(false)
   }
 
@@ -85,7 +85,7 @@ export function EditQuestionContent({ questionId, onClose, onDirtyChange }) {
     try {
       await axios.delete(`${API}/questions/${questionId}/image`)
       setImageUrl(null)
-    } catch (e) { alert('삭제 실패: ' + e.message) }
+    } catch (e) { alert('삭제 실패: ' + (e.response?.data?.detail || e.message)) }
   }
 
   const markDirty = () => { setSaved(false); onDirtyChange?.(true) }
@@ -109,7 +109,7 @@ export function EditQuestionContent({ questionId, onClose, onDirtyChange }) {
       })
       setSaved(true)
       onDirtyChange?.(false)
-    } catch (e) { alert('저장 실패: ' + e.message) }
+    } catch (e) { alert('저장 실패: ' + (e.response?.data?.detail || e.message)) }
     setSaving(false)
   }
 

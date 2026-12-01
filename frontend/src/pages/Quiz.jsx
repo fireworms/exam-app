@@ -6,6 +6,7 @@ import QuestionText from '../components/QuestionText'
 import ExamNavigator from '../components/ExamNavigator'
 import { speak, useSpeaking } from '../tts'
 import { usePermissions } from '../permissions'
+import { isAdminUnlocked } from '../adminToken'
 
 export default function Quiz() {
   const [searchParams] = useSearchParams()
@@ -634,7 +635,7 @@ export default function Quiz() {
               📋 문제
             </button>
           )}
-          {!isExamMode && permLoaded && !isGuest && (
+          {!isExamMode && permLoaded && !isGuest && isAdminUnlocked() && (
             <button onClick={() => navigate(`/edit/${q.id}?return=${returnUrl}`)}
               style={{ background: 'var(--bg3)', color: 'var(--text2)', padding: '6px 12px', borderRadius: 6, fontSize: 13, border: '1px solid var(--border)' }}>
               ✏️ 편집

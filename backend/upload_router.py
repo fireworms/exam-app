@@ -17,7 +17,7 @@ import fitz
 from dotenv import load_dotenv
 from db import get_supabase, db_exec
 from exam_ops import delete_exam_cascade
-from permissions import member_only
+from admin_auth import admin_only
 
 KST = timezone(timedelta(hours=9))
 
@@ -417,7 +417,7 @@ class JsonImportRequest(BaseModel):
 # ── 엔드포인트 ─────────────────────────────────────────
 
 @router.post("/analyze")
-async def analyze_files(files: List[UploadFile] = File(...), user_id: str = Depends(member_only)):
+async def analyze_files(files: List[UploadFile] = File(...), user_id: str = Depends(admin_only)):
     results = []
     for file in files:
         filename = file.filename
@@ -432,7 +432,7 @@ async def analyze_files(files: List[UploadFile] = File(...), user_id: str = Depe
 
 
 @router.post("/confirm")
-async def confirm_upload(req: ConfirmRequest, user_id: str = Depends(member_only)):
+async def confirm_upload(req: ConfirmRequest, user_id: str = Depends(admin_only)):
     sb = get_supabase()
     started = []
     for item in req.items:
@@ -472,7 +472,7 @@ async def confirm_upload(req: ConfirmRequest, user_id: str = Depends(member_only
 
 
 @router.post("/json")
-async def import_json(req: JsonImportRequest, user_id: str = Depends(member_only)):
+async def import_json(req: JsonImportRequest, user_id: str = Depends(admin_only)):
     exam_info = req.exam.dict()
     source_file = exam_info.get("source_file") or "AI예상문제"
     if is_duplicate(source_file):
@@ -491,7 +491,7 @@ async def import_json(req: JsonImportRequest, user_id: str = Depends(member_only
 
 
 @router.get("/logs")
-async def get_logs(user_id: str = Depends(member_only)):
+async def get_logs(user_id: str = Depends(admin_only)):
     sb = get_supabase()
     logs_res = sb.table("exam_upload_logs").select("*").order("created_at", desc=True).limit(100).execute()
     logs = logs_res.data

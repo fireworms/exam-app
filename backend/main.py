@@ -13,7 +13,6 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional
 import random
-import hashlib
 from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
 
@@ -30,6 +29,7 @@ from db import get_supabase, db_exec, db_fetch_all
 from exam_ops import delete_exam_cascade
 from auth import get_current_user, get_token_payload
 from permissions import require_feature, member_only
+from admin_auth import admin_only, admin_hash, hash_pw, issue_token
 
 def _new_auth_client():
     """로그인/회원가입 전용 클라이언트 - 싱글톤 오염 방지"""
@@ -594,7 +594,7 @@ def remove_report(question_id: int, user_id: str = Depends(require_feature("repo
 
 
 @api_router.get("/reports")
-def get_reports(user_id: str = Depends(member_only)):
+def get_reports(user_id: str = Depends(admin_only)):
     sb = get_supabase()
     res = sb.table("exam_reports").select(
         "id, user_id, question_id, created_at, exam_questions(number, question_text, exam_exams(year, month, subject))"
@@ -640,29 +640,7 @@ def update_settings(req: SettingsRequest, user_id: str = Depends(get_current_use
 
 
 # ─── 관리자 비밀번호 ──────────────────────────────────
-# 비번은 exam_admin 테이블에 sha256 해시로 1행 저장(서비스키만 접근, RLS deny).
-# 프론트 번들에 평문이 박히지 않도록 서버에서만 검증한다.
-
-def _hash_pw(pw: str) -> str:
-    return hashlib.sha256(pw.encode()).hexdigest()
-
-
-def _admin_hash(sb) -> str:
-    """저장된 관리자 비번 해시. 행이 없으면 env ADMIN_PW_INIT로 최초 시드.
-    조회 실패나 미설정 시 기본값으로 열어주지 않고 503."""
-    try:
-        res = db_exec(sb.table("exam_admin").select("password_hash").eq("id", 1))
-    except Exception:
-        raise HTTPException(status_code=503, detail="관리자 비밀번호를 확인할 수 없어요")
-    if res.data:
-        return res.data[0]["password_hash"]
-    init = os.getenv("ADMIN_PW_INIT")
-    if not init:
-        raise HTTPException(status_code=503, detail="관리자 비밀번호가 설정되지 않았어요")
-    h = _hash_pw(init)
-    db_exec(sb.table("exam_admin").insert({"id": 1, "password_hash": h}))
-    return h
-
+# 비번 저장·토큰 발급 로직은 admin_auth.py — 성공 시 받은 토큰이 admin_only API의 열쇠.
 
 class AdminVerifyRequest(BaseModel):
     password: str
@@ -675,19 +653,38 @@ class AdminPwChangeRequest(BaseModel):
 
 @api_router.post("/admin/verify")
 def admin_verify(req: AdminVerifyRequest, user_id: str = Depends(member_only)):
-    sb = get_supabase()
-    return {"ok": _hash_pw(req.password) == _admin_hash(sb)}
+    h = admin_hash()
+    if hash_pw(req.password) != h:
+        return {"ok": False}
+    return {"ok": True, "token": issue_token(user_id, h)}
 
 
 @api_router.post("/admin/password")
 def admin_change_password(req: AdminPwChangeRequest, user_id: str = Depends(member_only)):
     sb = get_supabase()
-    if _hash_pw(req.current) != _admin_hash(sb):
+    if hash_pw(req.current) != admin_hash(sb):
         raise HTTPException(status_code=403, detail="현재 비밀번호가 틀렸어요")
     if len(req.new) < 4:
         raise HTTPException(status_code=400, detail="새 비밀번호는 4자 이상이어야 해요")
-    sb.table("exam_admin").update({"password_hash": _hash_pw(req.new)}).eq("id", 1).execute()
-    return {"ok": True}
+    new_hash = hash_pw(req.new)
+    sb.table("exam_admin").update({"password_hash": new_hash}).eq("id", 1).execute()
+    # 비번이 바뀌면 기존 토큰은 무효 — 바꾼 본인은 새 토큰으로 계속 쓴다
+    return {"ok": True, "token": issue_token(user_id, new_hash)}
+
+
+@api_router.get("/admin/users")
+def admin_user_info(ids: str, user_id: str = Depends(admin_only)):
+    """접속자 화면용 — user_id 목록 → 이메일·게스트 여부. (Presence 페이로드엔 이메일을 싣지 않는다)"""
+    sb = get_supabase()
+    out = {}
+    for uid in [i for i in ids.split(",") if i][:100]:
+        try:
+            u = sb.auth.admin.get_user_by_id(uid).user
+            out[uid] = {"email": u.email, "is_anonymous": bool(getattr(u, "is_anonymous", False)),
+                        "created_at": str(u.created_at)}
+        except Exception:
+            out[uid] = None
+    return out
 
 
 # ─── 시험 목록 ────────────────────────────────────────
@@ -708,7 +705,7 @@ def get_exams(user_id: str = Depends(get_current_user)):
 
 
 @api_router.delete("/exams/{exam_id}")
-def delete_exam(exam_id: int, user_id: str = Depends(member_only)):
+def delete_exam(exam_id: int, user_id: str = Depends(admin_only)):
     sb = get_supabase()
     exam_res = sb.table("exam_exams").select("id").eq("id", exam_id).execute()
     if not exam_res.data:

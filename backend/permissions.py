@@ -2,7 +2,7 @@
 
 - 기능 목록·기본값은 코드(FEATURES), 관리자가 바꾼 값만 DB `exam_permissions`에 저장.
   테이블이 없거나 조회 실패면 기본값으로 동작 (sql/exam_permissions.sql).
-- 문제 풀기·설정은 항상 허용(앱의 기본), 관리 기능은 항상 회원 전용(member_only) — 토글 대상 아님.
+- 문제 풀기·설정은 항상 허용(앱의 기본), 관리 기능은 항상 관리자 전용(admin_auth.admin_only) — 토글 대상 아님.
 - 서버리스 인스턴스마다 30초 캐시라 변경 반영에 최대 30초 걸린다.
 """
 import time
@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from auth import get_token_payload
 from db import get_supabase, db_exec
+from admin_auth import admin_only
 
 # key: (라벨, 게스트 기본, 회원 기본)
 FEATURES = {
@@ -79,7 +80,7 @@ def my_permissions(payload: dict = Depends(get_token_payload)):
 
 
 @router.get("/admin/permissions")
-def list_permissions(user_id: str = Depends(member_only)):
+def list_permissions(user_id: str = Depends(admin_only)):
     perms = load_permissions(force=True)
     return [{"key": k, "label": FEATURES[k][0], **perms[k]} for k in FEATURES]
 
@@ -91,7 +92,7 @@ class PermissionUpdate(BaseModel):
 
 
 @router.put("/admin/permissions")
-def update_permissions(items: list[PermissionUpdate], user_id: str = Depends(member_only)):
+def update_permissions(items: list[PermissionUpdate], user_id: str = Depends(admin_only)):
     rows = [i.model_dump() for i in items if i.feature in FEATURES]
     if not rows:
         raise HTTPException(status_code=400, detail="변경할 기능이 없어요")

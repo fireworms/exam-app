@@ -5,6 +5,7 @@ import API from '../api'
 import QuestionCard from '../components/QuestionCard'
 import QuestionText from '../components/QuestionText'
 import { formatDuration, formatDateTime, accColor, sessionLabel, sessionExamDate } from '../utils/format'
+import { isAdminUnlocked } from '../adminToken'
 
 /**
  * 풀이 회차 리뷰 — 시험 직후 결과 화면과 통계의 회차 목록 양쪽에서 진입.
@@ -99,7 +100,7 @@ export default function SessionReview() {
         <QuestionCard q={item.question} selectedChoice={item.selected_choice}
           showImage showExplanation
           wrongCount={item.is_correct === false ? item.wrong_count : 0}
-          headerRight={
+          headerRight={isAdminUnlocked() &&
             <button onClick={() => navigate(`/edit/${item.question.id}?return=${encodeURIComponent(location.pathname)}`)} style={{
               background: 'transparent', color: 'var(--text2)', fontSize: 12,
               border: '1px solid var(--border)', padding: '4px 10px', borderRadius: 6,

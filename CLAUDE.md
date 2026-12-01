@@ -55,6 +55,8 @@ nohup uvicorn main:app --host 0.0.0.0 --port 8008 > /tmp/backend.log 2>&1 &
 | `backend/upload_router.py` | PDF/JSON 업로드 (`/api/upload`) |
 | `backend/edit_router.py` | 문제 편집/이미지 (`/api/questions`) |
 | `backend/exam_ops.py` | `delete_exam_cascade()` — 회차 삭제 (엔드포인트·업로드 롤백 공용) |
+| `backend/admin_auth.py` | 관리자 비번(`exam_admin`) + 관리자 토큰 — `admin_only` 의존성 (모든 관리 API) |
+| `frontend/src/presence.js` | 현재 접속자 — Realtime Presence `usePresenceTracker()`(Layout), `useOnlineUsers()`(관리자 '접속자' 탭) |
 | `backend/permissions.py` | 기능별 권한 (게스트/회원) — `require_feature()`, `member_only`, `/api/permissions` |
 | `frontend/src/permissions.js` | `usePermissions()`, `startGuest()`, `upgradeGuest()` |
 | `backend/vocab_router.py` | 단어장 (`/api/vocab`) |
@@ -120,7 +122,7 @@ exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example,
 
 - `signInAnonymously()` → 정식 `auth.users` 행 + JWT(`is_anonymous: true`). 게스트도 user_id가 있어 기존 테이블 그대로 사용
 - **가입 = 같은 user_id 승계** (데이터 이전 없음): `POST /api/auth/guest-password`(익명 유저에 비번 설정) → `supabase.auth.updateUser({email})` → 인증 메일 클릭 시 정식 회원. 게스트가 **기존 계정에 로그인**하면 기록은 이어지지 않음(병합 미구현, 확인창으로 경고)
-- 권한: `FEATURES`(permissions.py) 기본값 + DB `exam_permissions`(관리자 '권한' 탭에서 수정, 30초 캐시). 문제 풀기·설정은 항상 허용, 관리 기능(편집·회차 삭제·신고 목록·관리자 비번)은 `member_only`로 게스트 항상 거부
+- 권한: `FEATURES`(permissions.py) 기본값 + DB `exam_permissions`(관리자 '권한' 탭에서 수정, 30초 캐시). 문제 풀기·설정은 항상 허용, 관리 기능(편집·회차 삭제·신고 목록·권한·업로드)은 `admin_only`(회원 + 관리자 토큰)로 게스트 항상 거부
 - 프론트 숨김은 UX용, 실제 차단은 백엔드. 대시보드 Authentication에서 Anonymous sign-ins 활성화 필요
 
 ### ⚠️ Vercel 배포 관련
@@ -201,7 +203,8 @@ exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example,
 | `DELETE /api/reports/{question_id}` | 신고 취소 |
 | `GET /api/reports` | 전체 신고 목록 (관리자용) |
 | `POST /api/admin/verify` | 관리자 비밀번호 검증 |
-| `POST /api/admin/password` | 관리자 비밀번호 변경 |
+| `POST /api/admin/password` | 관리자 비밀번호 변경 (새 토큰 반환) |
+| `GET /api/admin/users` | 접속자 user_id → 이메일·게스트 여부 (`admin_only`) |
 | `GET/PUT /api/settings` | 설정 조회/수정 |
 | `GET /api/exams` | 시험 목록 |
 | `DELETE /api/exams/{exam_id}` | 시험 삭제 |
@@ -254,7 +257,7 @@ exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example,
 | `/scraps` | Scraps | 스크랩 목록 |
 | `/stats` | Stats | 통계 + 많이 틀린 문제 — 세션 행 클릭 시 리뷰 진입 |
 | `/session/:session_id` | SessionReview | 풀이 회차 리뷰 (목록↔상세, 오답만 토글). 시험 직후엔 state로 받아 fetch 없이 표시 |
-| `/admin` | Admin | 관리자 페이지 (비밀번호 게이트) — 업로드/로그/회차관리/신고 탭 |
+| `/admin` | Admin | 관리자 페이지 (비밀번호 게이트) — 업로드/로그/회차관리/문제편집/신고/접속자/권한/비밀번호 탭 |
 | `/edit/:question_id` | EditQuestion | 문제/이미지 수정 |
 | `/vocab` | Vocab | 단어장 목록 (품사·기출 N회+ 필터, 최신/알파벳/기출/오답률/정답률 정렬, 뜻 가리기, 4지선다 미니 퀴즈 — URL 파라미터 유지) |
 | `/settings` | Settings | auto_remove_wrong 설정 |
@@ -270,7 +273,9 @@ PC(768px+): `body { zoom: 1.25 }`
 - 비밀번호는 DB `exam_admin` 테이블에 sha256 해시로 1행 저장 (서비스키만 접근, RLS deny) — 프론트 번들에 평문 없음
 - 검증: `POST /api/admin/verify` / 변경: `POST /api/admin/password` (현재 비번 확인 후, 4자 이상) — 관리자 탭 내 비번 변경 UI 제공
 - `exam_admin` 행이 없으면 env `ADMIN_PW_INIT`으로 최초 시드 — 미설정이거나 조회 실패 시 503 (기본 비번으로 열어주지 않음, 코드에 평문 비번 두지 말 것)
-- sessionStorage `_adm` 키로 세션 내 잠금 유지, 로그아웃 시 해제
+- **관리자 토큰**: verify 성공 시 `user_id.만료.HMAC` 토큰(12시간, 서명에 비번 해시 포함 → 비번 변경 시 전부 무효) 발급 → sessionStorage `_adm`에 저장, axios가 `X-Admin-Token` 헤더로 전송. `admin_only`(회원 + 본인 토큰)가 서버에서 검사 — 업로드·회차 삭제·문제/이미지 편집·신고 목록·권한 조회/수정·`/admin/users` 전부. `member_only`는 토큰을 받기 위한 `/admin/verify`·`/admin/password`만. 만료·무효 403이면 axios가 `_adm` 지우고 잠금 화면. 로그아웃 시 해제
+- 프론트 `adminToken.js`(`getAdminToken`·`isAdminUnlocked` 등) — Quiz·세션 리뷰의 ✏️ 편집 버튼은 잠금 해제 상태에서만 표시
+- **접속자 탭**: Supabase Realtime Presence 채널 `online`(키=user_id) — 앱을 열어둔 로그인 사용자(게스트 포함)가 실시간 표시, DB 테이블 없음. 채널은 anon 키로 누구나 구독 가능하므로 페이로드엔 경로·기기·게스트 여부만, 이메일은 `/admin/users`로 조회
 - 신고 목록: 모든 유저의 신고 표시, 편집/해제 버튼 제공
 - **업로드·로그 탭**: `localhost`, `127.0.0.1`, `192.168.50.102` 접속 시에만 표시 (Vercel 외부 접근 시 숨김)
 

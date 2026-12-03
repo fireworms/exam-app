@@ -19,13 +19,18 @@ function shuffle(arr) {
   return a
 }
 
-// 많이 틀린 단어·안 풀어본 단어가 더 자주 나오도록 가중 랜덤
+// 출제 가중치 — 안 푼 단어 6, 틀린 단어 ~2~9(오답률·오답 횟수), 한 번도 안 틀린 단어는 맞힐수록 감소(1.5→최저 0.3)
+function quizWeight(item) {
+  const total = quizTotal(item)
+  if (!total) return 6
+  const wrong = item.quiz_wrong || 0
+  if (!wrong) return Math.max(0.3, 1.5 / total)
+  return 1.5 + (wrong / total) * 5 + Math.min(wrong, 4) * 0.5
+}
+
 function pickWeighted(pool, excludeId) {
   const candidates = pool.length > 1 ? pool.filter(i => i.id !== excludeId) : pool
-  const weights = candidates.map(i => {
-    const r = wrongRate(i)
-    return r === null ? 2 : 1 + r * 3
-  })
+  const weights = candidates.map(quizWeight)
   let x = Math.random() * weights.reduce((a, b) => a + b, 0)
   for (let k = 0; k < candidates.length; k++) {
     x -= weights[k]

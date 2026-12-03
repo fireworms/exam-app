@@ -19,13 +19,13 @@ function shuffle(arr) {
   return a
 }
 
-// 출제 가중치 — 안 푼 단어 6, 틀린 단어 ~2~9(오답률·오답 횟수), 한 번도 안 틀린 단어는 맞힐수록 감소(1.5→최저 0.3)
+// 출제 가중치 — 안 푼 단어 4, 틀린 단어 ~1.5~6.5(오답률·오답 횟수), 한 번도 안 틀린 단어는 맞힐수록 감소(1.25→최저 0.65)
 function quizWeight(item) {
   const total = quizTotal(item)
-  if (!total) return 6
+  if (!total) return 4
   const wrong = item.quiz_wrong || 0
-  if (!wrong) return Math.max(0.3, 1.5 / total)
-  return 1.5 + (wrong / total) * 5 + Math.min(wrong, 4) * 0.5
+  if (!wrong) return Math.max(0.65, 1.25 / total)
+  return 1.25 + (wrong / total) * 4 + Math.min(wrong, 4) * 0.25
 }
 
 function pickWeighted(pool, excludeId) {

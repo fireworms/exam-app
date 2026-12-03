@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import axios from '../axios'
 import API from '../api'
 import { speak, useSpeaking } from '../tts'
+import { useScrollAnchor } from '../hooks/useScrollAnchor'
 import VocabQuiz from '../components/VocabQuiz'
 import { wrongRate, quizTotal, canQuiz } from '../utils/vocabQuiz'
 import { accColor } from '../utils/format'
@@ -41,6 +42,7 @@ export default function Vocab() {
   const [loading, setLoading] = useState(true)
   const [hasNew, setHasNew] = useState(false)
   const [expanded, setExpanded] = useState(null)
+  const anchorScroll = useScrollAnchor()
   const [revealed, setRevealed] = useState(() => new Set())
   const [quizOpen, setQuizOpen] = useState(false)
   const fetchedAtRef = useRef(null)
@@ -249,7 +251,7 @@ export default function Vocab() {
                 borderRadius: 'var(--radius)', overflow: 'hidden',
               }}>
                 <div
-                  onClick={() => setExpanded(isOpen ? null : item.id)}
+                  onClick={e => { anchorScroll(e.currentTarget); setExpanded(isOpen ? null : item.id) }}
                   style={{ padding: '14px 18px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}
                 >
                   <div style={{ flex: 1, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>

@@ -251,7 +251,7 @@ export default function Vocab() {
                 borderRadius: 'var(--radius)', overflow: 'hidden',
               }}>
                 <div
-                  onClick={e => { anchorScroll(e.currentTarget); setExpanded(isOpen ? null : item.id) }}
+                  onClick={e => { anchorScroll(e.currentTarget, isOpen ? null : e.currentTarget.parentElement); setExpanded(isOpen ? null : item.id) }}
                   style={{ padding: '14px 18px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}
                 >
                   <div style={{ flex: 1, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>

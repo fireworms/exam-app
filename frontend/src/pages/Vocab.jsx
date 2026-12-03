@@ -247,12 +247,13 @@ export default function Vocab() {
             const isOpen = expanded === item.id
             return (
               <div key={item.id} style={{
-                background: 'var(--bg2)', border: '1px solid var(--border)',
+                background: 'var(--bg2)', border: `1px solid ${isOpen ? 'var(--accent)' : 'var(--border)'}`,
                 borderRadius: 'var(--radius)', overflow: 'hidden',
+                boxShadow: isOpen ? 'inset 3px 0 0 var(--accent)' : 'none',
               }}>
                 <div
                   onClick={e => { anchorScroll(e.currentTarget, isOpen ? null : e.currentTarget.parentElement); setExpanded(isOpen ? null : item.id) }}
-                  style={{ padding: '14px 18px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}
+                  style={{ padding: '14px 18px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, background: isOpen ? 'rgba(99,102,241,0.08)' : 'transparent' }}
                 >
                   <div style={{ flex: 1, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 16, fontWeight: 700, fontFamily: 'JetBrains Mono' }}>{item.word}</span>
@@ -294,7 +295,7 @@ export default function Vocab() {
                       )
                     })()}
                   </div>
-                  <span style={{ color: 'var(--text2)', fontSize: 12 }}>{isOpen ? '▲' : '▼'}</span>
+                  <span style={{ color: isOpen ? 'var(--accent)' : 'var(--text2)', fontSize: 12 }}>{isOpen ? '▲' : '▼'}</span>
                 </div>
 
                 {isOpen && (

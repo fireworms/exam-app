@@ -145,7 +145,7 @@ export default function Home() {
           <span style={{ fontSize: 24 }}>🧠</span>
           <div>
             <div style={{ fontWeight: 600, color: 'var(--text)' }}>개념 학습</div>
-            <div style={{ fontSize: 13, color: 'var(--text2)' }}>한 문제씩 풀고, 맞든 틀리든 나온 개념을 바로 정리</div>
+            <div style={{ fontSize: 13, color: 'var(--text2)' }}>과목·회차를 골라 풀고, 맞든 틀리든 나온 개념을 바로 정리</div>
           </div>
           <span style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 18 }}>→</span>
         </div>

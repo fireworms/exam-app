@@ -13,12 +13,18 @@ import Vocab from './pages/Vocab'
 import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
 import Agent from './pages/Agent'
+import Learn from './pages/Learn'
 import { supabase } from './supabase'
 import './index.css'
 
 function QuizWithKey() {
   const location = useLocation()
   return <Quiz key={location.search} />
+}
+
+function LearnWithKey() {
+  const location = useLocation()
+  return <Learn key={location.search} />
 }
 
 function PrivateRoute({ children }) {
@@ -48,6 +54,7 @@ export default function App() {
           <Route path="stats" element={<Stats />} />
           <Route path="session/:session_id" element={<SessionReview />} />
           <Route path="vocab" element={<Vocab />} />
+          <Route path="learn" element={<LearnWithKey />} />
         </Route>
       </Routes>
     </BrowserRouter>

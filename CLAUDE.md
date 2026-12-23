@@ -60,6 +60,7 @@ nohup uvicorn main:app --host 0.0.0.0 --port 8008 > /tmp/backend.log 2>&1 &
 | `backend/permissions.py` | 기능별 권한 (게스트/회원) — `require_feature()`, `member_only`, `/api/permissions` |
 | `frontend/src/permissions.js` | `usePermissions()`, `startGuest()`, `upgradeGuest()` |
 | `backend/vocab_router.py` | 단어장 (`/api/vocab`) |
+| `backend/concept_router.py` | 개념 학습 모드 — 문제별 개념 정리 (`/api/concepts`) |
 | `backend/exam_freq.py` | 단어장 `exam_freq` — 실제 영어 기출 등장 회차 수 (simplemma 표제어, 10분 캐시) |
 | `backend/sql/` | 수동 실행 DDL (Supabase SQL Editor) |
 | `backend/images/` | 문제 이미지 로컬 캐시 (레거시, 실제 서빙은 Storage) |
@@ -105,6 +106,7 @@ exam_scraps         id, user_id, question_id UNIQUE, memo, created_at
 exam_sessions       id, user_id, mode, subject, exam_id, total_count, correct_count, skipped_count, duration
 exam_settings       id, user_id, auto_remove_wrong
 exam_reports        id, user_id, question_id UNIQUE(user_id,question_id), created_at
+exam_question_concepts  question_id PK → exam_questions, content(jsonb: concepts[{name,summary,points,trap,choice_refs}], takeaway), model, created_at — 개념 학습 캐시 (sql/exam_question_concepts.sql)
 exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example, example_translation, synonyms(jsonb), is_high_freq(미사용), source_text, quiz_correct, quiz_wrong, created_at
 ```
 
@@ -234,6 +236,13 @@ exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example,
 | `POST /api/vocab/{id}/quiz` | 미니 퀴즈 결과 기록 (`exam_vocab_quiz_record` RPC로 원자적 증가) |
 | `DELETE /api/vocab/{id}` | 단어 삭제 |
 
+### concept_router.py (`/api/concepts`)
+
+| 엔드포인트 | 설명 |
+|-----------|------|
+| `GET /api/concepts/{question_id}` | 문제별 개념 정리 — 캐시 있으면 반환, 없으면 Gemini(`CONCEPT_MODEL`, 기본 `gemini-3.1-flash-lite`) 생성 후 `exam_question_concepts`에 저장. 생성은 권한 `concepts_ai`(게스트 기본 X), 캐시 읽기는 누구나. 테이블이 없으면 저장만 건너뜀 |
+| `DELETE /api/concepts/{question_id}` | 캐시 삭제 (`admin_only`) — 문제 편집(`PUT /api/questions/{id}`) 시에도 자동 삭제 |
+
 ### edit_router.py (`/api/questions`)
 
 | 엔드포인트 | 설명 |
@@ -259,6 +268,7 @@ exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example,
 | `/session/:session_id` | SessionReview | 풀이 회차 리뷰 (목록↔상세, 오답만 토글). 시험 직후엔 state로 받아 fetch 없이 표시 |
 | `/admin` | Admin | 관리자 페이지 (비밀번호 게이트) — 업로드/로그/회차관리/문제편집/신고/접속자/권한/비밀번호 탭 |
 | `/edit/:question_id` | EditQuestion | 문제/이미지 수정 |
+| `/learn` | Learn | 개념 학습 모드 — 랜덤 1문제씩(`?subject=` 과목 칩) 풀고, 맞든 틀리든 개념 정리 카드 표시. 문제가 뜨면 개념을 미리 요청. 세션 mode=`learn`, 끝낼 때 `total_count` 함께 저장. 기록은 `/api/solve`라 오답노트·통계에 반영 |
 | `/vocab` | Vocab | 단어장 목록 (품사·기출 N회+ 필터, 최신/알파벳/기출/오답률/정답률 정렬, 뜻 가리기, 4지선다 미니 퀴즈 — URL 파라미터 유지) |
 | `/settings` | Settings | auto_remove_wrong 설정 |
 | `/upload`, `/logs` | — | `/admin`으로 리다이렉트 |

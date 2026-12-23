@@ -131,6 +131,26 @@ export default function Home() {
         ))}
       </div>
 
+      {/* 개념 학습 */}
+      <Link to="/learn" style={{ display: 'block', marginBottom: 12, textDecoration: 'none' }}>
+        <div style={{
+          background: 'var(--bg2)', border: '1px solid var(--border)',
+          borderRadius: 'var(--radius)', padding: '20px',
+          display: 'flex', alignItems: 'center', gap: 14,
+          transition: 'border-color 0.15s',
+        }}
+          onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent)'}
+          onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
+        >
+          <span style={{ fontSize: 24 }}>🧠</span>
+          <div>
+            <div style={{ fontWeight: 600, color: 'var(--text)' }}>개념 학습</div>
+            <div style={{ fontSize: 13, color: 'var(--text2)' }}>한 문제씩 풀고, 맞든 틀리든 나온 개념을 바로 정리</div>
+          </div>
+          <span style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 18 }}>→</span>
+        </div>
+      </Link>
+
       {/* 단어장 */}
       <Link to="/vocab" style={{ display: 'block', marginBottom: 40, textDecoration: 'none' }}>
         <div style={{

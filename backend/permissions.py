@@ -22,6 +22,7 @@ FEATURES = {
     "vocab":         ("단어장", True, True),
     "vocab_analyze": ("단어 AI 분석 (Gemini 비용)", False, True),
     "report":        ("문제 신고", False, True),
+    "concepts_ai":   ("개념 학습 AI 정리 (Gemini 비용)", False, True),
 }
 ROLES = ("guest", "member")
 _CACHE_TTL = 30

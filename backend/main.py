@@ -36,6 +36,7 @@ def _new_auth_client():
     return _create_supabase_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_SERVICE_KEY"))
 from edit_router import router as edit_router
 from vocab_router import router as vocab_router
+from concept_router import router as concept_router
 from permissions import router as permissions_router
 
 _IS_VERCEL = bool(os.getenv("VERCEL"))
@@ -54,6 +55,7 @@ if not _IS_VERCEL:
     app.include_router(upload_router, prefix="/api")
 app.include_router(edit_router, prefix="/api")
 app.include_router(vocab_router, prefix="/api")
+app.include_router(concept_router, prefix="/api")
 app.include_router(permissions_router, prefix="/api")
 
 _cors_origins = (
@@ -728,6 +730,7 @@ class SessionEndRequest(BaseModel):
     correct_count: int
     skipped_count: int
     duration: int
+    total_count: Optional[int] = None  # 개념 학습 모드처럼 문제 수가 끝나야 정해지는 세션
 
 
 @api_router.post("/sessions")
@@ -747,12 +750,15 @@ def start_session(req: SessionStartRequest, user_id: str = Depends(get_current_u
 @api_router.put("/sessions/{session_id}/end")
 def end_session(session_id: int, req: SessionEndRequest, user_id: str = Depends(get_current_user)):
     sb = get_supabase()
-    sb.table("exam_sessions").update({
+    row = {
         "correct_count": req.correct_count,
         "skipped_count": req.skipped_count,
         "duration": req.duration,
         "ended_at": now_kst(),
-    }).eq("id", session_id).eq("user_id", user_id).execute()
+    }
+    if req.total_count is not None:
+        row["total_count"] = req.total_count
+    sb.table("exam_sessions").update(row).eq("id", session_id).eq("user_id", user_id).execute()
     return {"success": True}
 
 

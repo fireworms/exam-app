@@ -87,4 +87,10 @@ def update_question(question_id: int, req: QuestionUpdate, user_id: str = Depend
             "is_correct": 1 if choice.is_correct else 0,
         }).eq("id", choice.id).eq("question_id", question_id).execute()
 
+    # 문제가 바뀌었으니 개념 학습 모드의 저장된 개념 정리도 다음 조회 때 새로 만들게 지운다
+    try:
+        sb.table("exam_question_concepts").delete().eq("question_id", question_id).execute()
+    except Exception as e:
+        print(f"[concepts] cache reset skipped: {e}")
+
     return {"success": True}

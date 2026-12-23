@@ -30,6 +30,7 @@ export function accColor(acc) {
 
 // 세션의 표시 라벨 (과목 또는 모드명)
 export function sessionLabel(session) {
+  if (session.mode === 'learn') return `개념학습${session.subject ? ' · ' + session.subject : ''}`
   return session.subject || (session.mode === 'exam' ? '시험모드' : '전체랜덤')
 }
 

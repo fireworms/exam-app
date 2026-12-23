@@ -268,7 +268,7 @@ exam_vocab          id, user_id, word, type(word|phrase), pos, meaning, example,
 | `/session/:session_id` | SessionReview | 풀이 회차 리뷰 (목록↔상세, 오답만 토글). 시험 직후엔 state로 받아 fetch 없이 표시 |
 | `/admin` | Admin | 관리자 페이지 (비밀번호 게이트) — 업로드/로그/회차관리/문제편집/신고/접속자/권한/비밀번호 탭 |
 | `/edit/:question_id` | EditQuestion | 문제/이미지 수정 |
-| `/learn` | Learn | 개념 학습 모드 — 랜덤 1문제씩(`?subject=` 과목 칩) 풀고, 맞든 틀리든 개념 정리 카드 표시. 문제가 뜨면 개념을 미리 요청. 세션 mode=`learn`, 끝낼 때 `total_count` 함께 저장. 기록은 `/api/solve`라 오답노트·통계에 반영 |
+| `/learn` | Learn | 개념 학습 모드 — 과목·회차 선택(`/learn`) → 그 회차 문제를 번호순 풀이(`/learn?exam_id=&subject=`, `GET /api/questions?exam_id`). 답하면 맞든 틀리든 개념 정리 카드 표시, 문제가 뜨면 개념을 미리 요청. 세션 mode=`learn`, 끝낼 때 `total_count` 함께 저장. 기록은 `/api/solve`라 오답노트·통계에 반영 |
 | `/vocab` | Vocab | 단어장 목록 (품사·기출 N회+ 필터, 최신/알파벳/기출/오답률/정답률 정렬, 뜻 가리기, 4지선다 미니 퀴즈 — URL 파라미터 유지) |
 | `/settings` | Settings | auto_remove_wrong 설정 |
 | `/upload`, `/logs` | — | `/admin`으로 리다이렉트 |

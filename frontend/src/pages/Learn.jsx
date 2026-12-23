@@ -3,84 +3,128 @@ import { useSearchParams, useNavigate } from 'react-router-dom'
 import axios from '../axios'
 import API from '../api'
 import QuestionText from '../components/QuestionText'
+import { examDateLabel } from '../utils/format'
 
 /**
- * 개념 학습 모드 — 랜덤 문제를 하나씩 풀고, 맞든 틀리든 그 문제에 나온 개념 정리를 바로 본다.
+ * 개념 학습 모드 — 과목·회차를 골라 그 시험 문제를 순서대로 풀고, 맞든 틀리든 문제에 나온 개념 정리를 바로 본다.
+ * /learn → 과목·회차 선택, /learn?exam_id=…&subject=… → 풀이.
  * 개념 정리: GET /api/concepts/{id} (첫 조회 때 AI 생성 후 DB 캐시). 문제가 화면에 뜨는 순간 미리 요청해
  * 답을 고를 즈음엔 대개 준비돼 있다. 풀이 기록은 일반 모드와 같이 /api/solve (오답노트·통계 반영).
  */
-const BATCH = 20
-
 export default function Learn() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const navigate = useNavigate()
-  const subject = searchParams.get('subject') || ''
+  const [searchParams] = useSearchParams()
+  const examId = searchParams.get('exam_id')
+  return examId ? <LearnSolve examId={examId} subject={searchParams.get('subject') || ''} /> : <LearnPicker />
+}
 
-  const [subjects, setSubjects] = useState([])
-  const [queue, setQueue] = useState([])
+const chip = (active) => ({
+  padding: '8px 16px', borderRadius: 8, fontSize: 14, cursor: 'pointer',
+  background: active ? 'var(--accent)' : 'var(--bg2)',
+  color: active ? 'white' : 'var(--text)',
+  border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+  fontWeight: active ? 700 : 400,
+})
+
+function LearnPicker() {
+  const navigate = useNavigate()
+  const [exams, setExams] = useState([])
+  const [subject, setSubject] = useState(null)
+
+  useEffect(() => {
+    axios.get(`${API}/exams`).then(r => setExams(r.data)).catch(e => console.error(e))
+  }, [])
+
+  const subjects = [...new Set(exams.map(e => e.subject).filter(Boolean))].sort()
+  const list = exams
+    .filter(e => e.subject === subject)
+    .sort((a, b) => (b.year - a.year) || (b.month - a.month) || ((b.day || 0) - (a.day || 0)))
+
+  return (
+    <div>
+      <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 6 }}>🧠 개념 학습</h1>
+      <p style={{ color: 'var(--text2)', fontSize: 14, marginBottom: 24 }}>
+        과목과 회차를 고르면 그 시험 문제를 순서대로 풀어요. 한 문제 풀 때마다 나온 개념을 정리해 드려요.
+      </p>
+
+      <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginBottom: 10 }}>과목</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
+        {subjects.map(s => (
+          <button key={s} style={chip(subject === s)} onClick={() => setSubject(p => (p === s ? null : s))}>{s}</button>
+        ))}
+        {!exams.length && <span style={{ color: 'var(--text2)', fontSize: 13 }}>불러오는 중…</span>}
+      </div>
+
+      {subject && (
+        <>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginBottom: 10 }}>회차</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 40 }}>
+            {list.map(exam => (
+              <button key={exam.id}
+                onClick={() => navigate(`/learn?exam_id=${exam.id}&subject=${encodeURIComponent(subject)}`)}
+                style={{
+                  background: 'var(--bg2)', border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius)', padding: '14px 20px',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  color: 'var(--text)', transition: 'all 0.15s',
+                }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent)'}
+                onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
+              >
+                <div>
+                  <span style={{ fontWeight: 600 }}>{examDateLabel(exam)}</span>
+                  <span style={{ color: 'var(--text2)', marginLeft: 10, fontSize: 13 }}>
+                    {[exam.grade, exam.region, exam.is_official === false ? '예상문제' : null, exam.question_count ? `${exam.question_count}문제` : null].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+                <span style={{ color: 'var(--accent)', fontSize: 18 }}>→</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function LearnSolve({ examId, subject }) {
+  const navigate = useNavigate()
+  const [questions, setQuestions] = useState(null)
   const [current, setCurrent] = useState(0)
   const [selected, setSelected] = useState(null)
-    const [empty, setEmpty] = useState(false)
+  const [done, setDone] = useState(false)
   const [concepts, setConcepts] = useState({}) // question_id → { status: 'loading'|'done'|'error', data?, error? }
   const [showExplanation, setShowExplanation] = useState(false)
   const [score, setScore] = useState({ solved: 0, correct: 0 })
+  const [sessionId, setSessionId] = useState(null)
 
-  const seenRef = useRef(new Set())
-  const fetchingRef = useRef(false)
-  const sessionRef = useRef({ id: null, start: 0, solved: 0, correct: 0 })
+  const sessionRef = useRef({ id: null, start: 0, solved: 0, correct: 0, ended: false })
   const answeredAtRef = useRef(0)
-
-  const loadMore = useCallback(async () => {
-    if (fetchingRef.current) return
-    fetchingRef.current = true
-    try {
-      const params = new URLSearchParams({ count: BATCH })
-      if (subject) params.set('subject', subject)
-      const res = await axios.get(`${API}/questions/random?${params}`)
-      let fresh = res.data.filter(q => !seenRef.current.has(q.id))
-      // 범위를 다 돌았으면 다시 처음부터
-      if (!fresh.length && res.data.length) {
-        seenRef.current = new Set()
-        fresh = res.data
-      }
-      fresh.forEach(q => seenRef.current.add(q.id))
-      setQueue(prev => [...prev, ...fresh])
-      if (!res.data.length) setEmpty(true)
-    } catch (e) {
-      console.error(e)
-    } finally {
-      fetchingRef.current = false
-    }
-  }, [subject])
 
   const endSession = useCallback(() => {
     const s = sessionRef.current
-    if (!s.id) return
+    if (!s.id || s.ended) return
+    s.ended = true
     axios.put(`${API}/sessions/${s.id}/end`, {
       correct_count: s.correct,
       skipped_count: 0,
       duration: Math.round((Date.now() - s.start) / 1000),
       total_count: s.solved,
     }).catch(e => console.error(e))
-    s.id = null
   }, [])
 
-  // 과목 목록
+  // 회차 문제 불러오기 + 세션 시작
   useEffect(() => {
-    axios.get(`${API}/subjects`).then(r => setSubjects(r.data)).catch(() => {})
-  }, [])
-
-  // 시작 — 과목을 바꾸면 App이 key로 새로 마운트한다
-  useEffect(() => {
-    sessionRef.current = { id: null, start: Date.now(), solved: 0, correct: 0 }
-    loadMore()
-    axios.post(`${API}/sessions`, { mode: 'learn', subject: subject || null, exam_id: null, total_count: 0 })
-      .then(r => { sessionRef.current.id = r.data.session_id })
+    sessionRef.current = { id: null, start: Date.now(), solved: 0, correct: 0, ended: false }
+    axios.get(`${API}/questions`, { params: { exam_id: examId } })
+      .then(r => setQuestions([...r.data].sort((a, b) => a.number - b.number)))
+      .catch(e => { console.error(e); setQuestions([]) })
+    axios.post(`${API}/sessions`, { mode: 'learn', subject: subject || null, exam_id: parseInt(examId), total_count: 0 })
+      .then(r => { sessionRef.current.id = r.data.session_id; setSessionId(r.data.session_id) })
       .catch(e => console.error(e))
     return () => endSession()
-  }, [subject, loadMore, endSession])
+  }, [examId, subject, endSession])
 
-  const q = queue[current]
+  const q = questions && !done ? questions[current] : null
 
   const conceptReqRef = useRef({}) // question_id → 'loading'|'done' (StrictMode 이중 호출에도 요청 1번)
   const fetchConcept = useCallback((qid) => {
@@ -101,18 +145,12 @@ export default function Learn() {
       })
   }, [])
 
-  // 문제가 뜨면 개념 정리를 미리 요청, 남은 문제가 적으면 다음 묶음
+  // 문제가 뜨면 개념 정리를 미리 요청
   useEffect(() => {
     if (!q) return
     answeredAtRef.current = Date.now()
     fetchConcept(q.id)
-    if (queue.length - current <= 3) loadMore()
   }, [q?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // 받아둔 문제를 다 풀었는데 새 묶음이 아직이면 다시 요청
-  useEffect(() => {
-    if (!q && queue.length > 0 && !empty) loadMore()
-  }, [q, queue.length, empty, loadMore])
 
   const handleSelect = (num) => {
     if (selected != null || !q) return
@@ -134,7 +172,12 @@ export default function Learn() {
     if (selected == null) return
     setSelected(null)
     setShowExplanation(false)
-    setCurrent(c => c + 1)
+    if (current + 1 >= questions.length) {
+      setDone(true)
+      endSession()
+    } else {
+      setCurrent(c => c + 1)
+    }
     window.scrollTo(0, 0)
   }
 
@@ -142,7 +185,7 @@ export default function Learn() {
     const id = sessionRef.current.id
     const solved = sessionRef.current.solved
     endSession()
-    navigate(id && solved > 0 ? `/session/${id}` : '/')
+    navigate(id && solved > 0 ? `/session/${id}` : '/learn')
   }
 
   // 키보드: 숫자 선택, Enter 다음
@@ -160,44 +203,56 @@ export default function Learn() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  const chip = (active) => ({
-    padding: '6px 14px', borderRadius: 8, fontSize: 13, cursor: 'pointer',
-    background: active ? 'var(--accent)' : 'var(--bg2)',
-    color: active ? 'white' : 'var(--text2)',
-    border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
-  })
-
   const answered = selected != null
   const isCorrect = answered && !!q?.choices.find(c => c.number === selected)?.is_correct
   const concept = q ? concepts[q.id] : null
+  const first = questions?.[0]
 
   return (
     <div>
       {/* 헤더 */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, gap: 12 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700 }}>🧠 개념 학습</h1>
           <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 4 }}>
-            푼 문제 {score.solved} · 정답 {score.correct}
+            {first ? `${first.subject} · ${examDateLabel(first)}` : subject}
+            {questions?.length > 0 && ` · ${Math.min(current + 1, questions.length)}/${questions.length}`}
+            {` · 정답 ${score.correct}/${score.solved}`}
           </div>
         </div>
-        <button onClick={handleStop} style={{
-          background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8,
-          padding: '8px 14px', color: 'var(--text2)', fontSize: 13,
-        }}>그만하기</button>
+        {!done && (
+          <button onClick={handleStop} style={{
+            background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8,
+            padding: '8px 14px', color: 'var(--text2)', fontSize: 13,
+          }}>그만하기</button>
+        )}
       </div>
 
-      {/* 과목 */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 20 }}>
-        <button style={chip(!subject)} onClick={() => setSearchParams({})}>전체</button>
-        {subjects.map(s => (
-          <button key={s.subject} style={chip(subject === s.subject)}
-            onClick={() => setSearchParams({ subject: s.subject })}>{s.subject}</button>
-        ))}
-      </div>
+      {questions === null && <div style={{ color: 'var(--text2)', padding: 40, textAlign: 'center' }}>문제를 불러오는 중…</div>}
+      {questions?.length === 0 && <div style={{ color: 'var(--text2)', padding: 40, textAlign: 'center' }}>이 회차에 문제가 없어요</div>}
 
-      {!q && !empty && <div style={{ color: 'var(--text2)', padding: 40, textAlign: 'center' }}>문제를 불러오는 중…</div>}
-      {empty && !q && <div style={{ color: 'var(--text2)', padding: 40, textAlign: 'center' }}>풀 문제가 없어요</div>}
+      {done && (
+        <div style={{
+          background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+          padding: 28, textAlign: 'center',
+        }}>
+          <div style={{ fontSize: 32, marginBottom: 8 }}>🎉</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 6 }}>회차 끝!</div>
+          <div style={{ color: 'var(--text2)', marginBottom: 20 }}>{score.solved}문제 중 {score.correct}문제 정답</div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+            {sessionId && (
+              <button onClick={() => navigate(`/session/${sessionId}`)} style={{
+                background: 'var(--accent)', color: 'white', border: 'none', borderRadius: 8,
+                padding: '10px 18px', fontWeight: 600,
+              }}>풀이 리뷰</button>
+            )}
+            <button onClick={() => navigate('/learn')} style={{
+              background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8,
+              padding: '10px 18px', color: 'var(--text)',
+            }}>다른 회차 고르기</button>
+          </div>
+        </div>
+      )}
 
       {q && (
         <>
@@ -207,7 +262,7 @@ export default function Learn() {
             borderRadius: 'var(--radius)', padding: '24px', marginBottom: 16,
           }}>
             <div style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 12 }}>
-              {q.subject} · {q.year}년 {q.month}월 · Q{q.number}
+              Q{q.number}
             </div>
             <div style={{ fontSize: 15, lineHeight: 1.8 }}>
               <QuestionText text={q.question_text} />
@@ -274,7 +329,7 @@ export default function Learn() {
                 width: '100%', background: 'var(--accent)', color: 'white', border: 'none',
                 borderRadius: 'var(--radius)', padding: '14px 20px', fontWeight: 700, fontSize: 15,
                 marginBottom: 40,
-              }}>다음 문제 →</button>
+              }}>{current + 1 >= questions.length ? '결과 보기 →' : '다음 문제 →'}</button>
             </>
           )}
 
